@@ -3,7 +3,14 @@ from datetime import datetime
 
 from app.config import TideClockConfig, parse_coordinate
 from app.tide_model import TideModel, TideReading
-from app.render import _build_day_rows, _build_tide_profile_series, _get_forecast_cards, _resolve_tide_angle
+from app.render import (
+    _build_day_rows,
+    _build_tide_profile_series,
+    _daylight_summary,
+    _get_forecast_cards,
+    _resolve_tide_angle,
+    _walkability_status,
+)
 from app.xtide import TideEvent, parse_station_coordinates, parse_tide_output, summarize_weekly_tides
 
 
@@ -339,6 +346,36 @@ def test_summarize_weekly_tides_finds_extrema_and_daily_rows():
     assert summary.lowest.height == -1.2
     assert len(summary.daily_high_low) == 7
     assert summary.daily_high_low[0][0] == datetime(2026, 10, 29).date()
+
+
+def test_daylight_summary_reports_remaining_and_total():
+    now = datetime(2026, 10, 29, 12, 0)
+    model = TideModel(
+        station="Test Station",
+        readings=[
+            TideReading(datetime(2026, 10, 29, 7, 0), "Sunrise", None),
+            TideReading(datetime(2026, 10, 29, 17, 0), "Sunset", None),
+        ],
+    )
+    text = _daylight_summary(model, now)
+    assert "Daylight remaining 5h" in text
+    assert "Total 10h" in text
+
+
+def test_walkability_status_reports_walkable_now_and_remaining():
+    now = datetime(2026, 10, 29, 12, 0)
+    model = TideModel(
+        station="Test Station",
+        readings=[
+            TideReading(datetime(2026, 10, 29, 8, 0), "Low", 1.0, "ft"),
+            TideReading(datetime(2026, 10, 29, 16, 0), "High", 10.0, "ft"),
+            TideReading(datetime(2026, 10, 29, 22, 0), "Low", 0.8, "ft"),
+        ],
+    )
+    walkable, title, detail = _walkability_status(model, now, threshold=8.3, unit="ft")
+    assert walkable is True
+    assert title == "WALKABLE NOW"
+    assert "remaining" in detail.lower()
 
 
 def test_tide_angle_does_not_snap_to_low_before_low_time_when_previous_extrema_missing():

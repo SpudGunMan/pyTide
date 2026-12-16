@@ -111,6 +111,7 @@ CLI flags override any values loaded from `settings.example.json` and `settings.
 - If neither `--fullscreen` nor `--windowed` is provided, the app defaults to windowed mode.
 - Alpha values are clamped to `0-255`.
 - Tap/click anywhere on the display to toggle a weekly tide details overlay (auto-dismisses after ~12 seconds).
+- The weekly overlay includes full date/time, daylight and moon timing details, walkability status, and a 7-day high/low summary (table + trend graph on larger displays).
 
 ## Automatic harmonics updates
 

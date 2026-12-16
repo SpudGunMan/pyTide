@@ -485,32 +485,131 @@ def _format_summary_event(event: TideEvent | None, fallback_unit: str) -> str:
     return f"{float(event.height):+.1f} {unit} - {event.timestamp.strftime('%A %I:%M %p')}"
 
 
-def _walkability_message(forecast, now: datetime, threshold: float, unit: str) -> str:
+def _walkability_status(forecast, now: datetime, threshold: float, unit: str) -> tuple[bool | None, str, str]:
     tide_events = _profile_tide_events(forecast)
     if not tide_events:
-        return "Walkability unavailable (no tide level data)."
+        return None, "WALKABILITY UNAVAILABLE", "No tide level data."
     current_level = _estimate_tide_level(now, tide_events)
     if current_level is None:
-        return "Walkability unavailable (no tide level data)."
+        return None, "WALKABILITY UNAVAILABLE", "No tide level data."
 
     horizon_hours = 24
     samples = (horizon_hours * 12) + 1
     series = _build_tide_profile_series(forecast, now, hours=horizon_hours, samples=samples)
     if not series:
-        return "Walkability unavailable (no tide level data)."
+        return None, "WALKABILITY UNAVAILABLE", "No tide level data."
 
     if current_level > threshold:
         next_walkable = next((stamp for stamp, level in series[1:] if level <= threshold), None)
         if next_walkable is None:
-            return f"Not walkable now ({current_level:.1f} {unit} > {threshold:.1f} {unit}); remains high for 24h."
+            detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit} threshold. Remains high for 24h."
+            return False, "NOT WALKABLE NOW", detail
         delta = int((next_walkable - now).total_seconds())
-        return f"Not walkable now ({current_level:.1f} {unit} > {threshold:.1f} {unit}); walkable in about {_format_duration(delta)}."
+        detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit}. Walkable in about {_format_duration(delta)}."
+        return False, "NOT WALKABLE NOW", detail
 
     next_not_walkable = next((stamp for stamp, level in series[1:] if level > threshold), None)
     if next_not_walkable is None:
-        return f"Walkable now ({current_level:.1f} {unit} <= {threshold:.1f} {unit}); likely walkable for 24h+."
+        detail = f"Now {current_level:.1f} {unit} <= {threshold:.1f} {unit}. Likely walkable for 24h+."
+        return True, "WALKABLE NOW", detail
     delta = int((next_not_walkable - now).total_seconds())
-    return f"Walkable now ({current_level:.1f} {unit} <= {threshold:.1f} {unit}); about {_format_duration(delta)} remaining."
+    detail = f"Now {current_level:.1f} {unit} <= {threshold:.1f} {unit}. About {_format_duration(delta)} remaining."
+    return True, "WALKABLE NOW", detail
+
+
+def _overlay_event_buckets(forecast):
+    readings = getattr(forecast, "readings", None)
+    if not readings:
+        return {}
+    grouped = {}
+    for reading in sorted(readings, key=lambda event: event.timestamp):
+        key = (reading.event_type or "").strip().lower().replace(" ", "")
+        if key not in {"sunrise", "sunset", "moonrise", "moonset"}:
+            continue
+        bucket = grouped.setdefault(reading.timestamp.date(), {"sunrise": None, "sunset": None, "moonrise": None, "moonset": None})
+        if bucket[key] is None:
+            bucket[key] = reading
+    return grouped
+
+
+def _daylight_summary(forecast, now: datetime) -> str:
+    grouped = _overlay_event_buckets(forecast)
+    bucket = grouped.get(now.date())
+    if not bucket or not bucket.get("sunrise") or not bucket.get("sunset"):
+        return "Daylight unavailable"
+    sunrise = bucket["sunrise"].timestamp
+    sunset = bucket["sunset"].timestamp
+    total = max(0, int((sunset - sunrise).total_seconds()))
+    total_text = _format_duration(total)
+    if now < sunrise:
+        return f"Sunrise {sunrise.strftime('%I:%M %p')} (in {_format_duration(int((sunrise - now).total_seconds()))}) • Daylight {total_text}"
+    if now < sunset:
+        return f"Sunset {sunset.strftime('%I:%M %p')} • Daylight remaining {_format_duration(int((sunset - now).total_seconds()))} • Total {total_text}"
+    return f"Sunset {sunset.strftime('%I:%M %p')} (passed) • Total daylight {total_text}"
+
+
+def _moon_summary(forecast, now: datetime) -> str:
+    grouped = _overlay_event_buckets(forecast)
+    bucket = grouped.get(now.date())
+    if not bucket:
+        return "Moonrise/Moonset unavailable"
+    moonrise = bucket.get("moonrise")
+    moonset = bucket.get("moonset")
+    rise_text = moonrise.timestamp.strftime("%I:%M %p") if moonrise else "--:--"
+    set_text = moonset.timestamp.strftime("%I:%M %p") if moonset else "--:--"
+    return f"Moonrise {rise_text} • Moonset {set_text}"
+
+
+def _draw_weekly_trend_graph(surface, rect: pygame.Rect, now: datetime, forecast, palette, accent_color, is_low_res: bool) -> None:
+    _draw_alpha_rect(surface, rect, palette["card"], 172, border_radius=10)
+    pygame.draw.rect(surface, palette["tick"], rect, 1, border_radius=10)
+    title = _make_label("DejaVu Sans", 16 if not is_low_res else 14, "7-DAY TREND", accent_color)
+    title_rect = title.get_rect(centerx=rect.centerx, y=rect.top + 8)
+    surface.blit(title, title_rect)
+
+    inset_x = 12
+    inset_bottom = 18
+    plot = pygame.Rect(rect.left + inset_x, title_rect.bottom + 8, rect.width - (inset_x * 2), rect.height - (title_rect.height + inset_bottom + 20))
+    if plot.width < 80 or plot.height < 50:
+        return
+
+    series = _build_tide_profile_series(forecast, now, hours=168, samples=130)
+    if len(series) < 2:
+        no_data = _make_label("DejaVu Sans", 12, "NO TIDE DATA", palette["value_text"])
+        surface.blit(no_data, no_data.get_rect(center=plot.center))
+        return
+
+    levels = [level for _, level in series]
+    min_level = min(levels)
+    max_level = max(levels)
+    if abs(max_level - min_level) < 0.05:
+        min_level -= 0.5
+        max_level += 0.5
+    span = max_level - min_level
+    window_seconds = 168 * 3600
+
+    points = []
+    for stamp, level in series:
+        x_ratio = max(0.0, min(1.0, (stamp - now).total_seconds() / window_seconds))
+        y_ratio = (level - min_level) / span
+        x = plot.left + int(x_ratio * plot.width)
+        y = plot.bottom - int(y_ratio * plot.height)
+        points.append((x, y))
+    if len(points) < 2:
+        return
+
+    fill = pygame.Surface((plot.width, plot.height), pygame.SRCALPHA)
+    local_curve = [(x - plot.left, y - plot.top) for x, y in points]
+    polygon = [(0, plot.height), *local_curve, (plot.width, plot.height)]
+    pygame.draw.polygon(fill, (*accent_color, 52), polygon)
+    surface.blit(fill, plot.topleft)
+    pygame.draw.lines(surface, palette["value_text"], False, points, 2)
+
+    min_text = _make_label("DejaVu Sans", 11, f"Low {_format_level(min_level)}", palette["value_text"])
+    max_text = _make_label("DejaVu Sans", 11, f"High {_format_level(max_level)}", palette["value_text"])
+    surface.blit(max_text, (plot.left, rect.bottom - 18))
+    min_rect = min_text.get_rect(topright=(plot.right, rect.bottom - 18))
+    surface.blit(min_text, min_rect)
 
 
 def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_low_res: bool) -> None:
@@ -526,13 +625,20 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     pygame.draw.rect(surface, palette["tick"], modal, 2, border_radius=18)
 
     content_x = modal.left + 24
-    y = modal.top + 20
+    content_right = modal.right - 24
+    content_center_x = (content_x + content_right) // 2
+    y = modal.top + 16
     unit = _normalize_height_unit(getattr(config, "tide_height_unit", "ft"))
     threshold = float(getattr(config, "walkable_max_height", 8.3))
 
-    title = _make_label("DejaVu Sans", 28 if not is_low_res else 24, "WEEKLY TIDE DETAILS", config.accent_color)
-    surface.blit(title, (content_x, y))
-    y += 42 if not is_low_res else 38
+    title = _make_label("DejaVu Sans", 30 if not is_low_res else 24, "WEEKLY TIDE DETAILS", config.accent_color)
+    title_rect = title.get_rect(centerx=content_center_x, y=y)
+    surface.blit(title, title_rect)
+    y = title_rect.bottom + 4
+    now_text = _make_label("DejaVu Sans", 18 if not is_low_res else 15, now.strftime("%A, %B %d, %Y %I:%M:%S %p"), palette["value_text"])
+    now_rect = now_text.get_rect(centerx=content_center_x, y=y)
+    surface.blit(now_text, now_rect)
+    y = now_rect.bottom + 10
 
     summary = _weekly_tide_summary(forecast, now)
     if summary is None:
@@ -542,35 +648,100 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
 
     highest_text = _format_summary_event(summary.highest, unit)
     lowest_text = _format_summary_event(summary.lowest, unit)
-    high_line = _make_label("DejaVu Sans", 20 if not is_low_res else 18, f"Weekly Highest High: {highest_text}", palette["value_text"])
-    low_line = _make_label("DejaVu Sans", 20 if not is_low_res else 18, f"Weekly Lowest Low: {lowest_text}", palette["value_text"])
-    surface.blit(high_line, (content_x, y))
-    y += 30 if not is_low_res else 28
-    surface.blit(low_line, (content_x, y))
-    y += 38 if not is_low_res else 34
+    high_line = _make_label("DejaVu Sans", 21 if not is_low_res else 17, f"Weekly Highest High: {highest_text}", palette["value_text"])
+    low_line = _make_label("DejaVu Sans", 21 if not is_low_res else 17, f"Weekly Lowest Low: {lowest_text}", palette["value_text"])
+    high_rect = high_line.get_rect(centerx=content_center_x, y=y)
+    low_rect = low_line.get_rect(centerx=content_center_x, y=high_rect.bottom + 4)
+    surface.blit(high_line, high_rect)
+    surface.blit(low_line, low_rect)
+    y = low_rect.bottom + 8
 
-    walk_line = _make_label(
-        "DejaVu Sans",
-        17 if not is_low_res else 15,
-        _walkability_message(forecast, now, threshold, unit),
-        config.accent_color,
-    )
-    surface.blit(walk_line, (content_x, y))
-    y += 36 if not is_low_res else 32
+    daylight_line = _make_label("DejaVu Sans", 16 if not is_low_res else 14, _daylight_summary(forecast, now), palette["value_text"])
+    moon_line = _make_label("DejaVu Sans", 16 if not is_low_res else 14, _moon_summary(forecast, now), palette["value_text"])
+    daylight_rect = daylight_line.get_rect(centerx=content_center_x, y=y)
+    moon_rect = moon_line.get_rect(centerx=content_center_x, y=daylight_rect.bottom + 2)
+    surface.blit(daylight_line, daylight_rect)
+    surface.blit(moon_line, moon_rect)
+    y = moon_rect.bottom + 10
 
-    breakdown_title = _make_label("DejaVu Sans", 20 if not is_low_res else 18, "7-Day High/Low", config.accent_color)
-    surface.blit(breakdown_title, (content_x, y))
-    y += 30 if not is_low_res else 26
+    walkable, walk_header, walk_detail = _walkability_status(forecast, now, threshold, unit)
+    if walkable is True:
+        walk_bg = (32, 96, 58)
+        walk_fg = (224, 255, 232)
+    elif walkable is False:
+        walk_bg = (124, 44, 44)
+        walk_fg = (255, 230, 230)
+    else:
+        walk_bg = (62, 74, 88)
+        walk_fg = (230, 236, 243)
 
-    line_size = 16 if not is_low_res else 14
-    line_step = 24 if not is_low_res else 21
+    banner = pygame.Rect(content_x, y, content_right - content_x, 72 if not is_low_res else 62)
+    _draw_alpha_rect(surface, banner, walk_bg, 228, border_radius=12)
+    pygame.draw.rect(surface, palette["tick"], banner, 1, border_radius=12)
+    walk_title = _make_label("DejaVu Sans", 30 if not is_low_res else 22, walk_header, walk_fg)
+    walk_subtitle = _make_label("DejaVu Sans", 18 if not is_low_res else 14, walk_detail, walk_fg)
+    walk_title_rect = walk_title.get_rect(centerx=banner.centerx, y=banner.top + 8)
+    walk_subtitle_rect = walk_subtitle.get_rect(centerx=banner.centerx, y=walk_title_rect.bottom + 2)
+    surface.blit(walk_title, walk_title_rect)
+    surface.blit(walk_subtitle, walk_subtitle_rect)
+    y = banner.bottom + 10
+
+    if is_low_res:
+        breakdown_title = _make_label("DejaVu Sans", 20 if not is_low_res else 18, "7-Day High/Low", config.accent_color)
+        surface.blit(breakdown_title, (content_x, y))
+        y += 26
+        line_size = 14
+        line_step = 20
+        for day, day_high, day_low in summary.daily_high_low:
+            high_value = _format_level(day_high.height if day_high else None, day_high.height_unit if day_high else unit)
+            low_value = _format_level(day_low.height if day_low else None, day_low.height_unit if day_low else unit)
+            row_text = f"{day.strftime('%a %m/%d')}: H {high_value} ({day_high.timestamp.strftime('%I:%M %p') if day_high else '--:--'})  L {low_value} ({day_low.timestamp.strftime('%I:%M %p') if day_low else '--:--'})"
+            row = _make_label("DejaVu Sans", line_size, row_text, palette["value_text"])
+            surface.blit(row, (content_x, y))
+            y += line_step
+        return
+
+    section_height = max(140, modal.bottom - y - 16)
+    table_rect = pygame.Rect(content_x, y, int((content_right - content_x) * 0.58), section_height)
+    graph_rect = pygame.Rect(table_rect.right + 14, y, content_right - (table_rect.right + 14), section_height)
+
+    _draw_alpha_rect(surface, table_rect, palette["card"], 172, border_radius=10)
+    pygame.draw.rect(surface, palette["tick"], table_rect, 1, border_radius=10)
+    table_title = _make_label("DejaVu Sans", 16, "7-DAY HIGH/LOW TABLE", config.accent_color)
+    table_title_rect = table_title.get_rect(centerx=table_rect.centerx, y=table_rect.top + 8)
+    surface.blit(table_title, table_title_rect)
+
+    headers = [("DAY", 0.14), ("HIGH", 0.43), ("TIME", 0.62), ("LOW", 0.78), ("TIME", 0.93)]
+    header_y = table_title_rect.bottom + 10
+    for label, ratio in headers:
+        text = _make_label("DejaVu Sans", 13, label, config.accent_color)
+        x = table_rect.left + int(table_rect.width * ratio)
+        rect = text.get_rect(center=(x, header_y))
+        surface.blit(text, rect)
+    pygame.draw.line(surface, palette["tick"], (table_rect.left + 10, header_y + 12), (table_rect.right - 10, header_y + 12), 1)
+
+    row_y = header_y + 20
+    row_step = max(22, (table_rect.bottom - row_y - 10) // max(1, len(summary.daily_high_low)))
     for day, day_high, day_low in summary.daily_high_low:
-        high_value = _format_level(day_high.height if day_high else None, day_high.height_unit if day_high else unit)
-        low_value = _format_level(day_low.height if day_low else None, day_low.height_unit if day_low else unit)
-        row_text = f"{day.strftime('%a %m/%d')}: H {high_value} ({day_high.timestamp.strftime('%I:%M %p') if day_high else '--:--'})  L {low_value} ({day_low.timestamp.strftime('%I:%M %p') if day_low else '--:--'})"
-        row = _make_label("DejaVu Sans", line_size, row_text, palette["value_text"])
-        surface.blit(row, (content_x, y))
-        y += line_step
+        day_text = _make_label("DejaVu Sans", 14, day.strftime("%a %m/%d"), palette["value_text"])
+        high_text = _make_label("DejaVu Sans", 14, _format_level(day_high.height if day_high else None, day_high.height_unit if day_high else unit), palette["value_text"])
+        high_time = _make_label("DejaVu Sans", 14, day_high.timestamp.strftime("%I:%M %p") if day_high else "--:--", palette["value_text"])
+        low_text = _make_label("DejaVu Sans", 14, _format_level(day_low.height if day_low else None, day_low.height_unit if day_low else unit), palette["value_text"])
+        low_time = _make_label("DejaVu Sans", 14, day_low.timestamp.strftime("%I:%M %p") if day_low else "--:--", palette["value_text"])
+        cells = [
+            (day_text, 0.14),
+            (high_text, 0.43),
+            (high_time, 0.62),
+            (low_text, 0.78),
+            (low_time, 0.93),
+        ]
+        for cell, ratio in cells:
+            x = table_rect.left + int(table_rect.width * ratio)
+            rect = cell.get_rect(center=(x, row_y))
+            surface.blit(cell, rect)
+        row_y += row_step
+
+    _draw_weekly_trend_graph(surface, graph_rect, now, forecast, palette, config.accent_color, is_low_res)
 
 
 def _draw_tide_countdown_scale(surface, center: tuple[int, int], radius: float, color: tuple[int, int, int]) -> None:

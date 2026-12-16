@@ -686,7 +686,7 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     surface.blit(walk_subtitle, walk_subtitle_rect)
     y = banner.bottom + 10
 
-    low_res_can_split = (content_right - content_x) >= 860 and (modal.bottom - y) >= 220
+    low_res_can_split = (content_right - content_x) >= 700 and (modal.bottom - y) >= 170
     if is_low_res and not low_res_can_split:
         breakdown_title = _make_label("DejaVu Sans", 20 if not is_low_res else 18, "7-Day High/Low", config.accent_color)
         surface.blit(breakdown_title, (content_x, y))

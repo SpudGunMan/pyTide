@@ -502,11 +502,11 @@ def _walkability_status(forecast, now: datetime, threshold: float, unit: str) ->
     if current_level > threshold:
         next_walkable = next((stamp for stamp, level in series[1:] if level <= threshold), None)
         if next_walkable is None:
-            detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit} threshold. Remains high for 24h."
-            return False, "NOT WALKABLE NOW", detail
+            detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit}. Kayakable now; remains above the walkable threshold for 24h."
+            return False, "KAYAKABLE NOW", detail
         delta = int((next_walkable - now).total_seconds())
-        detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit}. Walkable in about {_format_duration(delta)}."
-        return False, "NOT WALKABLE NOW", detail
+        detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit}. Kayakable now; walkable in about {_format_duration(delta)}."
+        return False, "KAYAKABLE NOW", detail
 
     next_not_walkable = next((stamp for stamp, level in series[1:] if level > threshold), None)
     if next_not_walkable is None:

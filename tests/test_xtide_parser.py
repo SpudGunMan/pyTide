@@ -381,6 +381,22 @@ def test_walkability_status_reports_walkable_now_and_remaining():
     assert "remaining" in detail.lower()
 
 
+def test_walkability_status_reports_kayakable_when_tide_is_above_walk_threshold():
+    now = datetime(2026, 10, 29, 18, 0)
+    model = TideModel(
+        station="Test Station",
+        readings=[
+            TideReading(datetime(2026, 10, 29, 8, 0), "Low", 1.0, "ft"),
+            TideReading(datetime(2026, 10, 29, 16, 0), "High", 10.0, "ft"),
+            TideReading(datetime(2026, 10, 29, 22, 0), "Low", 0.8, "ft"),
+        ],
+    )
+    walkable, title, detail = _walkability_status(model, now, threshold=8.3, unit="ft")
+    assert walkable is False
+    assert title == "KAYAKABLE NOW"
+    assert "kayakable" in detail.lower()
+
+
 def test_tide_angle_does_not_snap_to_low_before_low_time_when_previous_extrema_missing():
     now = datetime(2026, 10, 29, 13, 0)
     model = TideModel(

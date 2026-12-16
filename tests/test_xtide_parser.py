@@ -311,6 +311,9 @@ def test_fetch_forecast_keeps_late_day_events_within_day_window(tmp_path):
         def fake_run(*args, **kwargs):
             assert "-u" in args[0]
             assert "ft" in args[0]
+            assert "-b" in args[0]
+            assert "-e" in args[0]
+            assert "-pi" in args[0]
             return subprocess.CompletedProcess(args[0], 0, stdout=output, stderr="")
 
         original_run = xtide_module.subprocess.run

@@ -195,7 +195,23 @@ def fetch_forecast(xtide_path: str, station: str, days: int = 7, output_unit: st
     if unit not in {"m", "ft"}:
         unit = "ft"
 
-    command = [xtide_path, "-l", station, "-u", unit]
+    request_days = max(7, int(days or 7))
+    now = datetime.now()
+    request_start = now - timedelta(hours=18)
+    request_end = now + timedelta(days=request_days + 1)
+    command = [
+        xtide_path,
+        "-l",
+        station,
+        "-u",
+        unit,
+        "-b",
+        request_start.strftime("%Y-%m-%d %H:%M"),
+        "-e",
+        request_end.strftime("%Y-%m-%d %H:%M"),
+        "-pi",
+        str(request_days + 1),
+    ]
     try:
         result = subprocess.run(
             command,
@@ -214,7 +230,6 @@ def fetch_forecast(xtide_path: str, station: str, days: int = 7, output_unit: st
     if not days:
         return TideForecast(station=station, events=forecast.events, source="xtide")
 
-    now = datetime.now()
     start = now - timedelta(hours=18)
     cutoff = now + timedelta(days=days)
     future_events = [

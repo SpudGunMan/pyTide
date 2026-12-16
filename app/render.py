@@ -686,7 +686,8 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     surface.blit(walk_subtitle, walk_subtitle_rect)
     y = banner.bottom + 10
 
-    if is_low_res:
+    low_res_can_split = (content_right - content_x) >= 860 and (modal.bottom - y) >= 220
+    if is_low_res and not low_res_can_split:
         breakdown_title = _make_label("DejaVu Sans", 20 if not is_low_res else 18, "7-Day High/Low", config.accent_color)
         surface.blit(breakdown_title, (content_x, y))
         y += 26
@@ -702,7 +703,8 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
         return
 
     section_height = max(140, modal.bottom - y - 16)
-    table_rect = pygame.Rect(content_x, y, int((content_right - content_x) * 0.58), section_height)
+    table_ratio = 0.56 if is_low_res else 0.58
+    table_rect = pygame.Rect(content_x, y, int((content_right - content_x) * table_ratio), section_height)
     graph_rect = pygame.Rect(table_rect.right + 14, y, content_right - (table_rect.right + 14), section_height)
 
     _draw_alpha_rect(surface, table_rect, palette["card"], 172, border_radius=10)
@@ -714,20 +716,21 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     headers = [("DAY", 0.14), ("HIGH", 0.43), ("TIME", 0.62), ("LOW", 0.78), ("TIME", 0.93)]
     header_y = table_title_rect.bottom + 10
     for label, ratio in headers:
-        text = _make_label("DejaVu Sans", 13, label, config.accent_color)
+        text = _make_label("DejaVu Sans", 12 if is_low_res else 13, label, config.accent_color)
         x = table_rect.left + int(table_rect.width * ratio)
         rect = text.get_rect(center=(x, header_y))
         surface.blit(text, rect)
     pygame.draw.line(surface, palette["tick"], (table_rect.left + 10, header_y + 12), (table_rect.right - 10, header_y + 12), 1)
 
     row_y = header_y + 20
-    row_step = max(22, (table_rect.bottom - row_y - 10) // max(1, len(summary.daily_high_low)))
+    row_step = max(20 if is_low_res else 22, (table_rect.bottom - row_y - 10) // max(1, len(summary.daily_high_low)))
     for day, day_high, day_low in summary.daily_high_low:
-        day_text = _make_label("DejaVu Sans", 14, day.strftime("%a %m/%d"), palette["value_text"])
-        high_text = _make_label("DejaVu Sans", 14, _format_level(day_high.height if day_high else None, day_high.height_unit if day_high else unit), palette["value_text"])
-        high_time = _make_label("DejaVu Sans", 14, day_high.timestamp.strftime("%I:%M %p") if day_high else "--:--", palette["value_text"])
-        low_text = _make_label("DejaVu Sans", 14, _format_level(day_low.height if day_low else None, day_low.height_unit if day_low else unit), palette["value_text"])
-        low_time = _make_label("DejaVu Sans", 14, day_low.timestamp.strftime("%I:%M %p") if day_low else "--:--", palette["value_text"])
+        row_size = 13 if is_low_res else 14
+        day_text = _make_label("DejaVu Sans", row_size, day.strftime("%a %m/%d"), palette["value_text"])
+        high_text = _make_label("DejaVu Sans", row_size, _format_level(day_high.height if day_high else None, day_high.height_unit if day_high else unit), palette["value_text"])
+        high_time = _make_label("DejaVu Sans", row_size, day_high.timestamp.strftime("%I:%M %p") if day_high else "--:--", palette["value_text"])
+        low_text = _make_label("DejaVu Sans", row_size, _format_level(day_low.height if day_low else None, day_low.height_unit if day_low else unit), palette["value_text"])
+        low_time = _make_label("DejaVu Sans", row_size, day_low.timestamp.strftime("%I:%M %p") if day_low else "--:--", palette["value_text"])
         cells = [
             (day_text, 0.14),
             (high_text, 0.43),

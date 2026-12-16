@@ -143,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         overlay_dismiss_at: datetime | None = None
         last_overlay_toggle_ms = -1000
         overlay_toggle_debounce_ms = 250
+        overlay_hold_seconds = 30
         running = True
 
         while running:
@@ -159,7 +160,11 @@ def main(argv: list[str] | None = None) -> int:
                     now_ms = pygame.time.get_ticks()
                     if (now_ms - last_overlay_toggle_ms) >= overlay_toggle_debounce_ms:
                         show_weekly_overlay = not show_weekly_overlay
-                        overlay_dismiss_at = datetime.now() + timedelta(seconds=12) if show_weekly_overlay else None
+                        overlay_dismiss_at = (
+                            datetime.now() + timedelta(seconds=overlay_hold_seconds)
+                            if show_weekly_overlay
+                            else None
+                        )
                         last_overlay_toggle_ms = now_ms
 
             now = datetime.now()

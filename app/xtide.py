@@ -24,6 +24,13 @@ class TideForecast:
     source: str = "xtide"
 
 
+@dataclass(frozen=True)
+class WeeklyTideSummary:
+    highest: TideEvent | None
+    lowest: TideEvent | None
+    daily_high_low: list[tuple[datetime.date, TideEvent | None, TideEvent | None]]
+
+
 def _normalize_event_type(raw: str) -> str:
     value = (raw or "").strip().lower().replace("_", " ")
     if "high" in value:
@@ -215,3 +222,42 @@ def fetch_forecast(xtide_path: str, station: str, days: int = 7, output_unit: st
         if start <= event.timestamp < cutoff
     ]
     return TideForecast(station=station, events=future_events, source="xtide")
+
+
+def summarize_weekly_tides(
+    events: Iterable[TideEvent],
+    *,
+    start_time: datetime | None = None,
+    days: int = 7,
+) -> WeeklyTideSummary:
+    anchor = start_time or datetime.now()
+    start = anchor.replace(hour=0, minute=0, second=0, microsecond=0)
+    window_end = start + timedelta(days=max(1, int(days)))
+    tide_events = [
+        event
+        for event in sorted(events, key=lambda item: item.timestamp)
+        if start <= event.timestamp < window_end
+        and event.height is not None
+        and event.event_type in {"High", "Low"}
+    ]
+
+    highs = [event for event in tide_events if event.event_type == "High"]
+    lows = [event for event in tide_events if event.event_type == "Low"]
+    highest = max(highs, key=lambda event: float(event.height)) if highs else None
+    lowest = min(lows, key=lambda event: float(event.height)) if lows else None
+
+    by_day: dict[datetime.date, list[TideEvent]] = {}
+    for event in tide_events:
+        by_day.setdefault(event.timestamp.date(), []).append(event)
+
+    daily_high_low: list[tuple[datetime.date, TideEvent | None, TideEvent | None]] = []
+    for day_offset in range(max(1, int(days))):
+        day = (start + timedelta(days=day_offset)).date()
+        day_events = by_day.get(day, [])
+        day_highs = [event for event in day_events if event.event_type == "High"]
+        day_lows = [event for event in day_events if event.event_type == "Low"]
+        day_high = max(day_highs, key=lambda event: float(event.height)) if day_highs else None
+        day_low = min(day_lows, key=lambda event: float(event.height)) if day_lows else None
+        daily_high_low.append((day, day_high, day_low))
+
+    return WeeklyTideSummary(highest=highest, lowest=lowest, daily_high_low=daily_high_low)

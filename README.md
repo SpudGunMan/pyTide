@@ -63,6 +63,7 @@ CLI flags override any values loaded from `settings.example.json` and `settings.
 - `--harmonics-url` (default: `https://api.github.com/repos/openwatersio/slackwater-database/releases/latest`): GitHub latest release endpoint used to resolve the newest harmonics `.tcd` asset.
 - `--cache-dir` (default: `.pytide-cache`): Local cache directory.
 - `--tide-height-unit` (default: `ft`): Display/output unit for tide heights (`ft` or `m`). The alias `f` is accepted for feet.
+- `--walkable-max-height` (default: `8.3`): Tide height threshold (in the configured tide unit) used by the weekly overlay walkability guidance.
 
 ### Coordinates and weather
 
@@ -109,6 +110,7 @@ CLI flags override any values loaded from `settings.example.json` and `settings.
 
 - If neither `--fullscreen` nor `--windowed` is provided, the app defaults to windowed mode.
 - Alpha values are clamped to `0-255`.
+- Tap/click anywhere on the display to toggle a weekly tide details overlay (auto-dismisses after ~12 seconds).
 
 ## Automatic harmonics updates
 

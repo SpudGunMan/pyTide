@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pygame
@@ -49,7 +49,7 @@ def _convert_height_unit(value: float | None, from_unit: str, to_unit: str) -> f
 def _build_model(config: TideClockConfig) -> TideModel:
     try:
         target_unit = _normalize_height_unit(config.tide_height_unit)
-        forecast = fetch_forecast(config.xtide_path, config.station, days=10, output_unit=target_unit)
+        forecast = fetch_forecast(config.xtide_path, config.station, days=8, output_unit=target_unit)
         readings = [
             TideReading(
                 timestamp=event.timestamp,
@@ -139,6 +139,10 @@ def main(argv: list[str] | None = None) -> int:
         last_weather_fetch = datetime.now()
         last_harmonics_check = datetime.now()
         last_tide_refresh = datetime.now()
+        show_weekly_overlay = False
+        overlay_dismiss_at: datetime | None = None
+        last_overlay_toggle_ms = -1000
+        overlay_toggle_debounce_ms = 250
         running = True
 
         while running:
@@ -151,8 +155,17 @@ def main(argv: list[str] | None = None) -> int:
                     elif event.key == pygame.K_f:
                         config.fullscreen = not config.fullscreen
                         pygame.display.set_mode((0, 0), pygame.FULLSCREEN if config.fullscreen else 0)
+                elif event.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
+                    now_ms = pygame.time.get_ticks()
+                    if (now_ms - last_overlay_toggle_ms) >= overlay_toggle_debounce_ms:
+                        show_weekly_overlay = not show_weekly_overlay
+                        overlay_dismiss_at = datetime.now() + timedelta(seconds=12) if show_weekly_overlay else None
+                        last_overlay_toggle_ms = now_ms
 
             now = datetime.now()
+            if show_weekly_overlay and overlay_dismiss_at is not None and now >= overlay_dismiss_at:
+                show_weekly_overlay = False
+                overlay_dismiss_at = None
 
             if not tide_model.readings or (now - last_tide_refresh).total_seconds() >= config.refresh_seconds:
                 try:
@@ -169,7 +182,15 @@ def main(argv: list[str] | None = None) -> int:
                 _refresh_harmonics(config)
                 last_harmonics_check = now
 
-            render_stub(screen, config, now=now, station=config.station, forecast=tide_model, weather=weather)
+            render_stub(
+                screen,
+                config,
+                now=now,
+                station=config.station,
+                forecast=tide_model,
+                weather=weather,
+                show_weekly_overlay=show_weekly_overlay,
+            )
             clock.tick(10)
 
         pygame.quit()

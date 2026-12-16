@@ -4,6 +4,8 @@ import math
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from app.xtide import TideEvent, summarize_weekly_tides
+
 try:
     import pygame
 except ImportError:  # pragma: no cover - runtime dependency is optional in tests
@@ -432,6 +434,145 @@ def _format_countdown(total_seconds: int) -> str:
     return f"{hours:02d}:{minutes:02d}"
 
 
+def _format_duration(total_seconds: int) -> str:
+    seconds = max(0, int(total_seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    if hours and minutes:
+        return f"{hours}h {minutes}m"
+    if hours:
+        return f"{hours}h"
+    return f"{minutes}m"
+
+
+def _normalize_height_unit(unit: str | None) -> str:
+    value = (unit or "ft").strip().lower()
+    if value in {"meter", "meters"}:
+        return "m"
+    if value in {"feet", "foot", "f"}:
+        return "ft"
+    return value if value in {"m", "ft"} else "ft"
+
+
+def _weekly_tide_summary(forecast, now: datetime):
+    readings = getattr(forecast, "readings", None)
+    if not readings:
+        return None
+    tide_events: list[TideEvent] = []
+    for reading in sorted(readings, key=lambda event: event.timestamp):
+        tide_kind = _tide_kind(getattr(reading, "event_type", ""))
+        level = _reading_level(reading)
+        if tide_kind is None or level is None:
+            continue
+        tide_events.append(
+            TideEvent(
+                timestamp=reading.timestamp,
+                event_type="High" if tide_kind == "high" else "Low",
+                height=level,
+                height_unit=getattr(reading, "level_unit", None),
+                raw=getattr(reading, "raw", ""),
+            )
+        )
+    if not tide_events:
+        return None
+    return summarize_weekly_tides(tide_events, start_time=now, days=7)
+
+
+def _format_summary_event(event: TideEvent | None, fallback_unit: str) -> str:
+    if event is None or event.height is None:
+        return "--"
+    unit = _normalize_height_unit(event.height_unit or fallback_unit)
+    return f"{float(event.height):+.1f} {unit} - {event.timestamp.strftime('%A %I:%M %p')}"
+
+
+def _walkability_message(forecast, now: datetime, threshold: float, unit: str) -> str:
+    tide_events = _profile_tide_events(forecast)
+    if not tide_events:
+        return "Walkability unavailable (no tide level data)."
+    current_level = _estimate_tide_level(now, tide_events)
+    if current_level is None:
+        return "Walkability unavailable (no tide level data)."
+
+    horizon_hours = 24
+    samples = (horizon_hours * 12) + 1
+    series = _build_tide_profile_series(forecast, now, hours=horizon_hours, samples=samples)
+    if not series:
+        return "Walkability unavailable (no tide level data)."
+
+    if current_level > threshold:
+        next_walkable = next((stamp for stamp, level in series[1:] if level <= threshold), None)
+        if next_walkable is None:
+            return f"Not walkable now ({current_level:.1f} {unit} > {threshold:.1f} {unit}); remains high for 24h."
+        delta = int((next_walkable - now).total_seconds())
+        return f"Not walkable now ({current_level:.1f} {unit} > {threshold:.1f} {unit}); walkable in about {_format_duration(delta)}."
+
+    next_not_walkable = next((stamp for stamp, level in series[1:] if level > threshold), None)
+    if next_not_walkable is None:
+        return f"Walkable now ({current_level:.1f} {unit} <= {threshold:.1f} {unit}); likely walkable for 24h+."
+    delta = int((next_not_walkable - now).total_seconds())
+    return f"Walkable now ({current_level:.1f} {unit} <= {threshold:.1f} {unit}); about {_format_duration(delta)} remaining."
+
+
+def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_low_res: bool) -> None:
+    shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+    shade.fill((0, 0, 0, 138))
+    surface.blit(shade, (0, 0))
+
+    width, height = surface.get_size()
+    modal_width = int(min(width - 48, 980 if not is_low_res else 900))
+    modal_height = int(min(height - 56, 640 if not is_low_res else 600))
+    modal = pygame.Rect((width - modal_width) // 2, (height - modal_height) // 2, modal_width, modal_height)
+    _draw_alpha_rect(surface, modal, palette["panel"], 232, border_radius=18)
+    pygame.draw.rect(surface, palette["tick"], modal, 2, border_radius=18)
+
+    content_x = modal.left + 24
+    y = modal.top + 20
+    unit = _normalize_height_unit(getattr(config, "tide_height_unit", "ft"))
+    threshold = float(getattr(config, "walkable_max_height", 8.3))
+
+    title = _make_label("DejaVu Sans", 28 if not is_low_res else 24, "WEEKLY TIDE DETAILS", config.accent_color)
+    surface.blit(title, (content_x, y))
+    y += 42 if not is_low_res else 38
+
+    summary = _weekly_tide_summary(forecast, now)
+    if summary is None:
+        no_data = _make_label("DejaVu Sans", 20, "No tide data available.", palette["value_text"])
+        surface.blit(no_data, (content_x, y))
+        return
+
+    highest_text = _format_summary_event(summary.highest, unit)
+    lowest_text = _format_summary_event(summary.lowest, unit)
+    high_line = _make_label("DejaVu Sans", 20 if not is_low_res else 18, f"Weekly Highest High: {highest_text}", palette["value_text"])
+    low_line = _make_label("DejaVu Sans", 20 if not is_low_res else 18, f"Weekly Lowest Low: {lowest_text}", palette["value_text"])
+    surface.blit(high_line, (content_x, y))
+    y += 30 if not is_low_res else 28
+    surface.blit(low_line, (content_x, y))
+    y += 38 if not is_low_res else 34
+
+    walk_line = _make_label(
+        "DejaVu Sans",
+        17 if not is_low_res else 15,
+        _walkability_message(forecast, now, threshold, unit),
+        config.accent_color,
+    )
+    surface.blit(walk_line, (content_x, y))
+    y += 36 if not is_low_res else 32
+
+    breakdown_title = _make_label("DejaVu Sans", 20 if not is_low_res else 18, "7-Day High/Low", config.accent_color)
+    surface.blit(breakdown_title, (content_x, y))
+    y += 30 if not is_low_res else 26
+
+    line_size = 16 if not is_low_res else 14
+    line_step = 24 if not is_low_res else 21
+    for day, day_high, day_low in summary.daily_high_low:
+        high_value = _format_level(day_high.height if day_high else None, day_high.height_unit if day_high else unit)
+        low_value = _format_level(day_low.height if day_low else None, day_low.height_unit if day_low else unit)
+        row_text = f"{day.strftime('%a %m/%d')}: H {high_value} ({day_high.timestamp.strftime('%I:%M %p') if day_high else '--:--'})  L {low_value} ({day_low.timestamp.strftime('%I:%M %p') if day_low else '--:--'})"
+        row = _make_label("DejaVu Sans", line_size, row_text, palette["value_text"])
+        surface.blit(row, (content_x, y))
+        y += line_step
+
+
 def _draw_tide_countdown_scale(surface, center: tuple[int, int], radius: float, color: tuple[int, int, int]) -> None:
     number_radius = radius * 0.73
     font = pygame.font.SysFont("DejaVu Sans", 22, bold=True)
@@ -751,7 +892,15 @@ def _resolve_tide_angle(forecast, now: datetime) -> float | None:
     return start + progress * (end - start)
 
 
-def draw_clock(surface, config, now: datetime | None = None, station: str | None = None, forecast=None, weather=None) -> None:
+def draw_clock(
+    surface,
+    config,
+    now: datetime | None = None,
+    station: str | None = None,
+    forecast=None,
+    weather=None,
+    show_weekly_overlay: bool = False,
+) -> None:
     if pygame is None:
         return
 
@@ -1043,8 +1192,27 @@ def draw_clock(surface, config, now: datetime | None = None, station: str | None
     location_surface = station_font.render(station_text, True, palette["value_text"])
     surface.blit(location_surface, (location_x, footer_text_y))
 
+    if show_weekly_overlay:
+        _draw_weekly_overlay(surface, config, now, forecast, palette, is_low_res)
+
     pygame.display.flip()
 
 
-def render_stub(surface, config, now: datetime | None = None, station: str | None = None, forecast=None, weather=None) -> None:
-    draw_clock(surface, config, now=now, station=station, forecast=forecast, weather=weather)
+def render_stub(
+    surface,
+    config,
+    now: datetime | None = None,
+    station: str | None = None,
+    forecast=None,
+    weather=None,
+    show_weekly_overlay: bool = False,
+) -> None:
+    draw_clock(
+        surface,
+        config,
+        now=now,
+        station=station,
+        forecast=forecast,
+        weather=weather,
+        show_weekly_overlay=show_weekly_overlay,
+    )

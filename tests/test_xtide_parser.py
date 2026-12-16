@@ -4,7 +4,7 @@ from datetime import datetime
 from app.config import TideClockConfig, parse_coordinate
 from app.tide_model import TideModel, TideReading
 from app.render import _build_day_rows, _build_tide_profile_series, _get_forecast_cards, _resolve_tide_angle
-from app.xtide import parse_station_coordinates, parse_tide_output
+from app.xtide import TideEvent, parse_station_coordinates, parse_tide_output, summarize_weekly_tides
 
 
 SAMPLE_OUTPUT = """
@@ -145,6 +145,11 @@ def test_config_accepts_harmonics_url_and_unit_aliases():
     )
     assert cfg.harmonics_url.endswith("/releases/latest")
     assert cfg.tide_height_unit == "ft"
+
+
+def test_config_accepts_walkable_max_height():
+    cfg = TideClockConfig.from_args(["--walkable-max-height", "6.4"])
+    assert cfg.walkable_max_height == 6.4
 
 
 def test_xtide_station_output_parses_lat_lon():
@@ -314,6 +319,26 @@ def test_fetch_forecast_keeps_late_day_events_within_day_window(tmp_path):
     assert max(dates) == datetime(2026, 10, 31).date()
     assert min(dates) == datetime(2026, 10, 29).date()
     assert any(event.event_type == "Sunset" for event in forecast.events)
+
+
+def test_summarize_weekly_tides_finds_extrema_and_daily_rows():
+    start = datetime(2026, 10, 29, 12, 0)
+    events = [
+        TideEvent(datetime(2026, 10, 29, 1, 0), "High", 4.0, "ft"),
+        TideEvent(datetime(2026, 10, 29, 7, 0), "Low", 1.0, "ft"),
+        TideEvent(datetime(2026, 10, 30, 2, 0), "High", 5.2, "ft"),
+        TideEvent(datetime(2026, 10, 30, 8, 0), "Low", -0.5, "ft"),
+        TideEvent(datetime(2026, 11, 2, 3, 0), "High", 6.8, "ft"),
+        TideEvent(datetime(2026, 11, 2, 9, 0), "Low", -1.2, "ft"),
+    ]
+
+    summary = summarize_weekly_tides(events, start_time=start, days=7)
+    assert summary.highest is not None
+    assert summary.lowest is not None
+    assert summary.highest.height == 6.8
+    assert summary.lowest.height == -1.2
+    assert len(summary.daily_high_low) == 7
+    assert summary.daily_high_low[0][0] == datetime(2026, 10, 29).date()
 
 
 def test_tide_angle_does_not_snap_to_low_before_low_time_when_previous_extrema_missing():

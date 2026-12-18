@@ -10,7 +10,7 @@ from app.config import TideClockConfig
 from app.harmonics_updater import refresh_harmonics_if_needed
 from app.render import init_display, render_stub
 from app.weather import fetch_weather
-from app.xtide import fetch_forecast, fetch_hourly_levels, get_station_coordinates
+from app.xtide import fetch_forecast, fetch_minute_levels, get_station_coordinates
 from app.tide_model import TideModel, TideReading
 
 
@@ -61,10 +61,10 @@ def _build_model(config: TideClockConfig) -> TideModel:
             for event in forecast.events
         ]
         try:
-            hourly_events = fetch_hourly_levels(
+            minute_events = fetch_minute_levels(
                 config.xtide_path,
                 config.station,
-                days=33,
+                days=2,
                 output_unit=target_unit,
             )
             readings.extend(
@@ -79,10 +79,10 @@ def _build_model(config: TideClockConfig) -> TideModel:
                     level_unit=target_unit,
                     raw=event.raw,
                 )
-                for event in hourly_events
+                for event in minute_events
             )
         except Exception as exc:
-            print(f"Hourly tide levels unavailable: {exc}", file=sys.stderr)
+            print(f"Minute tide levels unavailable: {exc}", file=sys.stderr)
         return TideModel(
             station=config.station,
             readings=sorted(readings, key=lambda reading: reading.timestamp),

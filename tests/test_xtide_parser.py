@@ -6,14 +6,14 @@ from app.tide_model import TideModel, TideReading
 from app.render import (
     _build_day_rows,
     _build_tide_profile_series,
-    _current_hourly_level,
+    _current_minute_level,
     _daylight_summary,
     _get_forecast_cards,
     _monthly_tide_summary,
     _resolve_tide_angle,
     _walkability_status,
 )
-from app.xtide import TideEvent, fetch_hourly_levels, parse_station_coordinates, parse_tide_output, summarize_weekly_tides
+from app.xtide import TideEvent, fetch_minute_levels, parse_station_coordinates, parse_tide_output, summarize_weekly_tides
 
 
 SAMPLE_OUTPUT = """
@@ -333,14 +333,14 @@ def test_fetch_forecast_keeps_late_day_events_within_day_window(tmp_path):
     assert any(event.event_type == "Sunset" for event in forecast.events)
 
 
-def test_fetch_hourly_levels_parses_medium_output(tmp_path):
+def test_fetch_minute_levels_parses_medium_output(tmp_path):
     xtide_path = tmp_path / "xtide"
     xtide_path.write_text("#!/bin/sh\ntrue\n")
     output = "\n".join(
         [
-            "2026-12-20 06:00 AM PST 2.172467",
-            "2026-12-20 07:00 AM PST 2.134287",
-            "2026-12-20 08:00 AM PST 2.238991",
+            "2026-12-20 07:37 AM PST 2.172467",
+            "2026-12-20 07:38 AM PST 2.134287",
+            "2026-12-20 07:39 AM PST 2.238991",
         ]
     )
 
@@ -358,39 +358,40 @@ def test_fetch_hourly_levels_parses_medium_output(tmp_path):
 
         def fake_run(*args, **kwargs):
             assert args[0][args[0].index("-m") + 1] == "m"
-            assert args[0][args[0].index("-b") + 1] == "2026-12-20 07:00"
+            assert args[0][args[0].index("-s") + 1] == "00:01"
+            assert args[0][args[0].index("-b") + 1] == "2026-12-20 07:37"
             return subprocess.CompletedProcess(args[0], 0, stdout=output, stderr="")
 
         xtide_module.subprocess.run = fake_run
-        levels = fetch_hourly_levels(str(xtide_path), "Test Station", days=1, output_unit="ft")
+        levels = fetch_minute_levels(str(xtide_path), "Test Station", days=1, output_unit="ft")
     finally:
         xtide_module.subprocess.run = original_run
         xtide_module.datetime = original_now
 
     assert [level.height for level in levels] == [2.172467, 2.134287, 2.238991]
-    assert all(level.timestamp.minute == 0 for level in levels)
+    assert [level.timestamp.minute for level in levels] == [37, 38, 39]
 
 
-def test_current_hourly_level_advances_at_start_of_hour():
+def test_current_minute_level_advances_each_minute():
     model = TideModel(
         station="Test Station",
         readings=[
-            TideReading(datetime(2026, 12, 20, 7, 0), "Hourly", 2.134287, "ft"),
-            TideReading(datetime(2026, 12, 20, 8, 0), "Hourly", 2.238991, "ft"),
+            TideReading(datetime(2026, 12, 20, 7, 37), "Minute", 2.134287, "ft"),
+            TideReading(datetime(2026, 12, 20, 7, 38), "Minute", 2.238991, "ft"),
             TideReading(datetime(2026, 12, 20, 7, 30), "High", 2.4, "ft"),
         ],
     )
 
-    assert _current_hourly_level(model, datetime(2026, 12, 20, 7, 59)).level == 2.134287
-    assert _current_hourly_level(model, datetime(2026, 12, 20, 8, 0)).level == 2.238991
+    assert _current_minute_level(model, datetime(2026, 12, 20, 7, 37, 59)).level == 2.134287
+    assert _current_minute_level(model, datetime(2026, 12, 20, 7, 38)).level == 2.238991
 
 
-def test_hourly_readings_do_not_change_tide_state():
+def test_minute_readings_do_not_change_tide_state():
     model = TideModel(
         station="Test Station",
         readings=[
             TideReading(datetime(2026, 12, 20, 7, 0), "Low", 1.0, "ft"),
-            TideReading(datetime(2026, 12, 20, 7, 30), "Hourly", 1.4, "ft"),
+            TideReading(datetime(2026, 12, 20, 7, 30), "Minute", 1.4, "ft"),
             TideReading(datetime(2026, 12, 20, 8, 0), "High", 2.5, "ft"),
         ],
     )

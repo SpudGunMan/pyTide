@@ -239,10 +239,10 @@ def fetch_forecast(xtide_path: str, station: str, days: int = 7, output_unit: st
     return TideForecast(station=station, events=future_events, source="xtide")
 
 
-def fetch_hourly_levels(
+def fetch_minute_levels(
     xtide_path: str,
     station: str,
-    days: int = 32,
+    days: int = 2,
     output_unit: str = "ft",
 ) -> list[TideEvent]:
     if not Path(xtide_path).exists():
@@ -256,7 +256,7 @@ def fetch_hourly_levels(
     if unit not in {"m", "ft"}:
         unit = "ft"
 
-    start = datetime.now().replace(minute=0, second=0, microsecond=0)
+    start = datetime.now().replace(second=0, microsecond=0)
     end = start + timedelta(days=max(1, int(days)))
     command = [
         xtide_path,
@@ -266,6 +266,8 @@ def fetch_hourly_levels(
         "m",
         "-u",
         unit,
+        "-s",
+        "00:01",
         "-b",
         start.strftime("%Y-%m-%d %H:%M"),
         "-e",
@@ -280,10 +282,10 @@ def fetch_hourly_levels(
             timeout=20,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"XTide hourly command failed: {exc}") from exc
+        raise RuntimeError(f"XTide minute command failed: {exc}") from exc
 
     if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "XTide hourly command returned a non-zero exit status")
+        raise RuntimeError(result.stderr.strip() or "XTide minute command returned a non-zero exit status")
 
     pattern = re.compile(
         r"^(?P<date>\d{4}-\d{2}-\d{2})\s+"
@@ -308,7 +310,7 @@ def fetch_hourly_levels(
         events.append(
             TideEvent(
                 timestamp=timestamp,
-                event_type="Hourly",
+                event_type="Minute",
                 height=float(match.group("height")),
                 height_unit=unit,
                 raw=line.strip(),

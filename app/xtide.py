@@ -239,6 +239,84 @@ def fetch_forecast(xtide_path: str, station: str, days: int = 7, output_unit: st
     return TideForecast(station=station, events=future_events, source="xtide")
 
 
+def fetch_hourly_levels(
+    xtide_path: str,
+    station: str,
+    days: int = 32,
+    output_unit: str = "ft",
+) -> list[TideEvent]:
+    if not Path(xtide_path).exists():
+        raise FileNotFoundError(f"XTide executable not found at {xtide_path}")
+
+    unit = (output_unit or "ft").strip().lower()
+    if unit in {"meter", "meters"}:
+        unit = "m"
+    elif unit in {"foot", "feet", "f"}:
+        unit = "ft"
+    if unit not in {"m", "ft"}:
+        unit = "ft"
+
+    start = datetime.now().replace(minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=max(1, int(days)))
+    command = [
+        xtide_path,
+        "-l",
+        station,
+        "-m",
+        "m",
+        "-u",
+        unit,
+        "-b",
+        start.strftime("%Y-%m-%d %H:%M"),
+        "-e",
+        end.strftime("%Y-%m-%d %H:%M"),
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"XTide hourly command failed: {exc}") from exc
+
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "XTide hourly command returned a non-zero exit status")
+
+    pattern = re.compile(
+        r"^(?P<date>\d{4}-\d{2}-\d{2})\s+"
+        r"(?P<time>\d{1,2}:\d{2}\s+(?:AM|PM))\s+"
+        r"(?:[A-Z]{3,5}\s+)?"
+        r"(?P<height>[-+]?\d+(?:\.\d+)?)\s*"
+        r"(feet|foot|ft|meters|meter|m)?$",
+        flags=re.IGNORECASE,
+    )
+    events = []
+    for line in result.stdout.splitlines():
+        match = pattern.match(line.strip())
+        if match is None:
+            continue
+        try:
+            timestamp = datetime.strptime(
+                f"{match.group('date')} {match.group('time')}",
+                "%Y-%m-%d %I:%M %p",
+            )
+        except ValueError:
+            continue
+        events.append(
+            TideEvent(
+                timestamp=timestamp,
+                event_type="Hourly",
+                height=float(match.group("height")),
+                height_unit=unit,
+                raw=line.strip(),
+            )
+        )
+    return events
+
+
 def summarize_weekly_tides(
     events: Iterable[TideEvent],
     *,

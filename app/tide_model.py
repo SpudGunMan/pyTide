@@ -22,7 +22,11 @@ class TideModel:
 
     def next_high_low(self, at_time: datetime | None = None) -> TideReading | None:
         now = at_time or datetime.now()
-        future = [r for r in self.readings if r.timestamp >= now]
+        future = [
+            r
+            for r in self.readings
+            if r.event_type in {"High", "Low"} and r.timestamp >= now
+        ]
         return future[0] if future else None
 
     def upcoming_events(self, count: int = 6, at_time: datetime | None = None) -> List[TideReading]:
@@ -36,7 +40,10 @@ class TideModel:
             return "Unknown"
         prev = None
         nxt = None
-        for reading in self.readings:
+        tide_readings = [
+            reading for reading in self.readings if reading.event_type in {"High", "Low"}
+        ]
+        for reading in sorted(tide_readings, key=lambda item: item.timestamp):
             if reading.timestamp <= now:
                 prev = reading
             else:

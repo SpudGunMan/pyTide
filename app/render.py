@@ -68,6 +68,23 @@ def _reading_level(reading) -> float | None:
         return None
 
 
+def _current_hourly_level(forecast, now: datetime):
+    readings = getattr(forecast, "readings", None)
+    if not readings:
+        return None
+    return max(
+        (
+            reading
+            for reading in readings
+            if (getattr(reading, "event_type", "") or "").strip().lower() == "hourly"
+            and reading.timestamp <= now
+            and _reading_level(reading) is not None
+        ),
+        key=lambda reading: reading.timestamp,
+        default=None,
+    )
+
+
 def _profile_tide_events(forecast):
     if not forecast or not getattr(forecast, "readings", None):
         return []
@@ -299,7 +316,11 @@ def _get_right_panel_events(forecast, now: datetime):
             ("LOW", "07:23 PM"),
         ]
 
-    future = _future_readings(forecast.readings, now)[:8]
+    future = [
+        reading
+        for reading in _future_readings(forecast.readings, now)
+        if _tide_kind(getattr(reading, "event_type", "")) is not None
+    ]
     rows = []
     for reading in future:
         if len(rows) >= 4:
@@ -1254,6 +1275,25 @@ def draw_clock(
         next_rect = next_surface.get_rect(center=(clock_center[0], clock_center[1] + radius * 0.31))
         surface.blit(trend_surface, trend_rect)
         surface.blit(next_surface, next_rect)
+
+    hourly = _current_hourly_level(forecast, now)
+    if hourly is not None:
+        hourly_text = (
+            f"WATER {_format_level(hourly.level, getattr(hourly, 'level_unit', None))} "
+            f"AT {hourly.timestamp.strftime('%I:%M %p')}"
+        )
+    else:
+        hourly_text = "WATER LEVEL UNAVAILABLE"
+    hourly_surface = _make_label(
+        "DejaVu Sans",
+        15 if not is_low_res else 12,
+        hourly_text,
+        palette["value_text"],
+    )
+    hourly_rect = hourly_surface.get_rect(
+        center=(clock_center[0], clock_center[1] + radius * (0.42 if transition is not None else 0.31))
+    )
+    surface.blit(hourly_surface, hourly_rect)
 
     right_panel = pygame.Rect(int(rail_x), 0, int(rail_w), height)
     content_left = right_panel.left + 24

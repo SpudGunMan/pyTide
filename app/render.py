@@ -454,7 +454,7 @@ def _normalize_height_unit(unit: str | None) -> str:
     return value if value in {"m", "ft"} else "ft"
 
 
-def _weekly_tide_summary(forecast, now: datetime):
+def _tide_summary(forecast, now: datetime, days: int):
     readings = getattr(forecast, "readings", None)
     if not readings:
         return None
@@ -475,14 +475,23 @@ def _weekly_tide_summary(forecast, now: datetime):
         )
     if not tide_events:
         return None
-    return summarize_weekly_tides(tide_events, start_time=now, days=7)
+    return summarize_weekly_tides(tide_events, start_time=now, days=days)
 
 
-def _format_summary_event(event: TideEvent | None, fallback_unit: str) -> str:
+def _weekly_tide_summary(forecast, now: datetime):
+    return _tide_summary(forecast, now, days=7)
+
+
+def _monthly_tide_summary(forecast, now: datetime):
+    return _tide_summary(forecast, now, days=31)
+
+
+def _format_summary_event(event: TideEvent | None, fallback_unit: str, include_date: bool = False) -> str:
     if event is None or event.height is None:
         return "--"
     unit = _normalize_height_unit(event.height_unit or fallback_unit)
-    return f"{float(event.height):+.1f} {unit} - {event.timestamp.strftime('%A %I:%M %p')}"
+    date_format = "%a %m/%d %I:%M %p" if include_date else "%A %I:%M %p"
+    return f"{float(event.height):+.1f} {unit} - {event.timestamp.strftime(date_format)}"
 
 
 def _walkability_status(forecast, now: datetime, threshold: float, unit: str) -> tuple[bool | None, str, str]:
@@ -656,13 +665,27 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     surface.blit(low_line, low_rect)
     y = low_rect.bottom + 8
 
-    daylight_line = _make_label("DejaVu Sans", 16 if not is_low_res else 14, _daylight_summary(forecast, now), palette["value_text"])
-    moon_line = _make_label("DejaVu Sans", 16 if not is_low_res else 14, _moon_summary(forecast, now), palette["value_text"])
-    daylight_rect = daylight_line.get_rect(centerx=content_center_x, y=y)
-    moon_rect = moon_line.get_rect(centerx=content_center_x, y=daylight_rect.bottom + 2)
-    surface.blit(daylight_line, daylight_rect)
-    surface.blit(moon_line, moon_rect)
-    y = moon_rect.bottom + 10
+    monthly_summary = _monthly_tide_summary(forecast, now)
+    if monthly_summary is not None:
+        month_high = _format_summary_event(monthly_summary.highest, unit, include_date=True)
+        month_low = _format_summary_event(monthly_summary.lowest, unit, include_date=True)
+        monthly_text = f"Month Ahead: High {month_high}   •   Low {month_low}"
+        monthly_size = 17 if not is_low_res else 13
+        monthly_font = pygame.font.SysFont("DejaVu Sans", monthly_size)
+        monthly_text = _fit_text_width(monthly_text, monthly_font, content_right - content_x)
+        monthly_line = monthly_font.render(monthly_text, True, palette["value_text"])
+        monthly_rect = monthly_line.get_rect(centerx=content_center_x, y=y)
+        surface.blit(monthly_line, monthly_rect)
+        y = monthly_rect.bottom + 6
+
+    daylight_moon_text = f"{_daylight_summary(forecast, now)}   •   {_moon_summary(forecast, now)}"
+    daylight_moon_size = 15 if not is_low_res else 12
+    daylight_moon_font = pygame.font.SysFont("DejaVu Sans", daylight_moon_size)
+    daylight_moon_text = _fit_text_width(daylight_moon_text, daylight_moon_font, content_right - content_x)
+    daylight_moon_line = daylight_moon_font.render(daylight_moon_text, True, palette["value_text"])
+    daylight_moon_rect = daylight_moon_line.get_rect(centerx=content_center_x, y=y)
+    surface.blit(daylight_moon_line, daylight_moon_rect)
+    y = daylight_moon_rect.bottom + 10
 
     walkable, walk_header, walk_detail = _walkability_status(forecast, now, threshold, unit)
     if walkable is True:

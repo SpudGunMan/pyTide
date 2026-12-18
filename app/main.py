@@ -49,7 +49,7 @@ def _convert_height_unit(value: float | None, from_unit: str, to_unit: str) -> f
 def _build_model(config: TideClockConfig) -> TideModel:
     try:
         target_unit = _normalize_height_unit(config.tide_height_unit)
-        forecast = fetch_forecast(config.xtide_path, config.station, days=8, output_unit=target_unit)
+        forecast = fetch_forecast(config.xtide_path, config.station, days=32, output_unit=target_unit)
         readings = [
             TideReading(
                 timestamp=event.timestamp,

@@ -8,6 +8,7 @@ from app.render import (
     _build_tide_profile_series,
     _daylight_summary,
     _get_forecast_cards,
+    _monthly_tide_summary,
     _resolve_tide_angle,
     _walkability_status,
 )
@@ -349,6 +350,28 @@ def test_summarize_weekly_tides_finds_extrema_and_daily_rows():
     assert summary.lowest.height == -1.2
     assert len(summary.daily_high_low) == 7
     assert summary.daily_high_low[0][0] == datetime(2026, 10, 29).date()
+
+
+def test_monthly_summary_uses_full_month_ahead_window():
+    now = datetime(2026, 10, 29, 12, 0)
+    model = TideModel(
+        station="Test Station",
+        readings=[
+            TideReading(datetime(2026, 10, 30, 8, 0), "High", 5.2, "ft"),
+            TideReading(datetime(2026, 11, 12, 9, 0), "Low", -1.3, "ft"),
+            TideReading(datetime(2026, 11, 24, 10, 0), "High", 8.9, "ft"),
+            TideReading(datetime(2026, 11, 30, 8, 0), "High", 10.0, "ft"),
+        ],
+    )
+
+    summary = _monthly_tide_summary(model, now)
+
+    assert summary is not None
+    assert summary.highest is not None
+    assert summary.highest.height == 8.9
+    assert summary.highest.timestamp == datetime(2026, 11, 24, 10, 0)
+    assert summary.lowest is not None
+    assert summary.lowest.timestamp == datetime(2026, 11, 12, 9, 0)
 
 
 def test_daylight_summary_reports_remaining_and_total():

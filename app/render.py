@@ -1278,9 +1278,9 @@ def draw_clock(
 
     minute_level = _current_minute_level(forecast, now)
     level_text = (
-        _format_level(minute_level.level, getattr(minute_level, "level_unit", None))
+        f"Currently: {_format_level(minute_level.level, getattr(minute_level, 'level_unit', None))}"
         if minute_level is not None
-        else "--"
+        else "Currently: --"
     )
     level_surface = _make_label(
         "DejaVu Sans",

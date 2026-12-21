@@ -252,8 +252,10 @@ def test_forecast_cards_use_the_current_day_and_state():
     model = TideModel(
         station="Test Station",
         readings=[
-            TideReading(datetime(2026, 10, 29, 5, 0), "Low", 1.2),
-            TideReading(datetime(2026, 10, 29, 11, 0), "High", 5.8),
+            TideReading(datetime(2026, 10, 29, 5, 0), "Low", 2.2),
+            TideReading(datetime(2026, 10, 29, 11, 0), "High", 4.8),
+            TideReading(datetime(2026, 10, 29, 17, 0), "Low", 1.2),
+            TideReading(datetime(2026, 10, 29, 23, 0), "High", 5.8),
             TideReading(datetime(2026, 10, 30, 5, 30), "Low", 1.1),
             TideReading(datetime(2026, 10, 30, 11, 30), "High", 6.0),
         ],
@@ -261,7 +263,7 @@ def test_forecast_cards_use_the_current_day_and_state():
 
     cards = _get_forecast_cards(model, now)
     assert cards[0][0] == "THURSDAY"
-    assert "5.8" in cards[0][1]
+    assert cards[0][1] == "HIGH: 5.8 ft\nLOW: 1.2 ft"
     assert model.current_state(now) == "Rising"
 
 
@@ -273,7 +275,10 @@ def test_bottom_summary_only_shows_the_next_two_days():
             TideReading(datetime(2026, 10, 29, 6, 0), "Sunrise", None),
             TideReading(datetime(2026, 10, 29, 12, 0), "High", 5.8),
             TideReading(datetime(2026, 10, 30, 6, 30), "Sunrise", None),
-            TideReading(datetime(2026, 10, 30, 12, 0), "High", 6.1),
+            TideReading(datetime(2026, 10, 30, 1, 0), "High", 6.1),
+            TideReading(datetime(2026, 10, 30, 7, 0), "Low", 2.0),
+            TideReading(datetime(2026, 10, 30, 13, 0), "High", 7.2),
+            TideReading(datetime(2026, 10, 30, 20, 0), "Low", 0.4),
             TideReading(datetime(2026, 10, 31, 6, 45), "Sunrise", None),
             TideReading(datetime(2026, 10, 31, 12, 5), "High", 6.4),
             TideReading(datetime(2026, 11, 1, 7, 0), "Sunrise", None),
@@ -284,6 +289,8 @@ def test_bottom_summary_only_shows_the_next_two_days():
     rows = _build_day_rows(model, now, days=2, start_offset=1)
     assert len(rows) == 2
     assert rows[0][0] == "10/30"
+    assert rows[0][3] == "01:00 PM"
+    assert rows[0][4] == "08:00 PM"
     assert rows[1][0] == "10/31"
 
 

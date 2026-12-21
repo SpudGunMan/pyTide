@@ -274,6 +274,24 @@ def _event_display_name(event_type: str) -> str:
     return mapping.get(name, name.replace("_", " ").replace("-", " "))
 
 
+def _daily_tide_extremes(readings):
+    highs = [
+        reading
+        for reading in readings
+        if _tide_kind(getattr(reading, "event_type", "")) == "high"
+        and _reading_level(reading) is not None
+    ]
+    lows = [
+        reading
+        for reading in readings
+        if _tide_kind(getattr(reading, "event_type", "")) == "low"
+        and _reading_level(reading) is not None
+    ]
+    high = max(highs, key=_reading_level) if highs else None
+    low = min(lows, key=_reading_level) if lows else None
+    return high, low
+
+
 def _get_forecast_cards(forecast, now: datetime, days: int = 3):
     days = max(1, int(days))
     fallback_labels = ["TODAY", "TOMORROW", "WEDNESDAY", "THURSDAY", "FRIDAY"]
@@ -294,8 +312,7 @@ def _get_forecast_cards(forecast, now: datetime, days: int = 3):
     for day_offset in range(days):
         day = current_day + timedelta(days=day_offset)
         day_events = [r for r in readings if r.timestamp.date() == day]
-        high = next((r for r in day_events if r.event_type.lower() == "high"), None)
-        low = next((r for r in day_events if r.event_type.lower() == "low"), None)
+        high, low = _daily_tide_extremes(day_events)
         label = day.strftime("%A").upper()
         cards.append(
             (
@@ -846,8 +863,7 @@ def _build_day_rows(forecast, now: datetime, days: int = 2, start_offset: int = 
     date_cursor = now.date() + timedelta(days=start_offset)
     for _ in range(days):
         bucket = grouped.get(date_cursor, {"Sunrise": None, "Sunset": None, "Moonrise": None, "Moonset": None, "High": [], "Low": []})
-        high_events = sorted(bucket["High"], key=lambda event: event.timestamp)
-        low_events = sorted(bucket["Low"], key=lambda event: event.timestamp)
+        high, low = _daily_tide_extremes([*bucket["High"], *bucket["Low"]])
         sunrise = bucket["Sunrise"].timestamp if bucket["Sunrise"] else None
         moonrise = bucket["Moonrise"].timestamp if bucket["Moonrise"] else None
         sunset = bucket["Sunset"].timestamp if bucket["Sunset"] else None
@@ -856,8 +872,8 @@ def _build_day_rows(forecast, now: datetime, days: int = 2, start_offset: int = 
             date_cursor.strftime("%m/%d"),
             sunrise.strftime("%I:%M %p") if sunrise else "--:--",
             moonrise.strftime("%I:%M %p") if moonrise else "--:--",
-            high_events[0].timestamp.strftime("%I:%M %p") if len(high_events) > 0 else "--:--",
-            low_events[0].timestamp.strftime("%I:%M %p") if len(low_events) > 0 else "--:--",
+            high.timestamp.strftime("%I:%M %p") if high else "--:--",
+            low.timestamp.strftime("%I:%M %p") if low else "--:--",
             sunset.strftime("%I:%M %p") if sunset else "--:--",
             moonset.strftime("%I:%M %p") if moonset else "--:--",
         )

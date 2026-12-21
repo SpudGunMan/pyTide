@@ -11,6 +11,7 @@ from app.render import (
     _get_forecast_cards,
     _monthly_tide_summary,
     _resolve_tide_angle,
+    _walkability_banner_text,
     _walkability_status,
 )
 from app.xtide import TideEvent, fetch_minute_levels, parse_station_coordinates, parse_tide_output, summarize_weekly_tides
@@ -265,6 +266,16 @@ def test_forecast_cards_use_the_current_day_and_state():
     assert cards[0][0] == "THURSDAY"
     assert cards[0][1] == "HIGH: 5.8 ft\nLOW: 1.2 ft"
     assert model.current_state(now) == "Rising"
+
+
+def test_walkability_banner_promotes_remaining_time():
+    header, detail = _walkability_banner_text(
+        "WALKABLE NOW",
+        "Now -0.8 ft <= 8.3 ft. About 6h 25m remaining.",
+    )
+
+    assert header == "WALKABLE NOW   •   About 6h 25m remaining"
+    assert detail == "Now -0.8 ft <= 8.3 ft."
 
 
 def test_bottom_summary_only_shows_the_next_two_days():

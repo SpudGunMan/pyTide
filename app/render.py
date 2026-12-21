@@ -564,6 +564,13 @@ def _walkability_status(forecast, now: datetime, threshold: float, unit: str) ->
     return True, "WALKABLE NOW", detail
 
 
+def _walkability_banner_text(header: str, detail: str) -> tuple[str, str]:
+    current, separator, remaining = detail.rpartition(". ")
+    if separator and remaining.startswith("About ") and remaining.endswith(" remaining."):
+        return f"{header}   •   {remaining[:-1]}", f"{current}."
+    return header, detail
+
+
 def _overlay_event_buckets(forecast):
     readings = getattr(forecast, "readings", None)
     if not readings:
@@ -695,23 +702,22 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
 
     highest_text = _format_summary_event(summary.highest, unit)
     lowest_text = _format_summary_event(summary.lowest, unit)
-    high_line = _make_label("DejaVu Sans", 21 if not is_low_res else 17, f"Weekly Highest High: {highest_text}", palette["value_text"])
-    low_line = _make_label("DejaVu Sans", 21 if not is_low_res else 17, f"Weekly Lowest Low: {lowest_text}", palette["value_text"])
-    high_rect = high_line.get_rect(centerx=content_center_x, y=y)
-    low_rect = low_line.get_rect(centerx=content_center_x, y=high_rect.bottom + 4)
-    surface.blit(high_line, high_rect)
-    surface.blit(low_line, low_rect)
-    y = low_rect.bottom + 8
+    summary_size = 21 if not is_low_res else 17
+    summary_font = pygame.font.SysFont("DejaVu Sans", summary_size)
+    weekly_text = f"Weekly: High {highest_text}   •   Low {lowest_text}"
+    weekly_text = _fit_text_width(weekly_text, summary_font, content_right - content_x)
+    weekly_line = summary_font.render(weekly_text, True, palette["value_text"])
+    weekly_rect = weekly_line.get_rect(centerx=content_center_x, y=y)
+    surface.blit(weekly_line, weekly_rect)
+    y = weekly_rect.bottom + 6
 
     monthly_summary = _monthly_tide_summary(forecast, now)
     if monthly_summary is not None:
         month_high = _format_summary_event(monthly_summary.highest, unit, include_date=True)
         month_low = _format_summary_event(monthly_summary.lowest, unit, include_date=True)
         monthly_text = f"Month Ahead: High {month_high}   •   Low {month_low}"
-        monthly_size = 17 if not is_low_res else 13
-        monthly_font = pygame.font.SysFont("DejaVu Sans", monthly_size)
-        monthly_text = _fit_text_width(monthly_text, monthly_font, content_right - content_x)
-        monthly_line = monthly_font.render(monthly_text, True, palette["value_text"])
+        monthly_text = _fit_text_width(monthly_text, summary_font, content_right - content_x)
+        monthly_line = summary_font.render(monthly_text, True, palette["value_text"])
         monthly_rect = monthly_line.get_rect(centerx=content_center_x, y=y)
         surface.blit(monthly_line, monthly_rect)
         y = monthly_rect.bottom + 6
@@ -726,6 +732,7 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     y = daylight_moon_rect.bottom + 10
 
     walkable, walk_header, walk_detail = _walkability_status(forecast, now, threshold, unit)
+    walk_header, walk_detail = _walkability_banner_text(walk_header, walk_detail)
     if walkable is True:
         walk_bg = (32, 96, 58)
         walk_fg = (224, 255, 232)

@@ -532,7 +532,13 @@ def _format_summary_event(event: TideEvent | None, fallback_unit: str, include_d
     return f"{float(event.height):+.1f} {unit} - {event.timestamp.strftime(date_format)}"
 
 
-def _walkability_status(forecast, now: datetime, threshold: float, unit: str) -> tuple[bool | None, str, str]:
+def _walkability_status(
+    forecast,
+    now: datetime,
+    walkable_threshold: float,
+    kayakable_minimum: float,
+    unit: str,
+) -> tuple[bool | None, str, str]:
     tide_events = _profile_tide_events(forecast)
     if not tide_events:
         return None, "WALKABILITY UNAVAILABLE", "No tide level data."
@@ -546,21 +552,48 @@ def _walkability_status(forecast, now: datetime, threshold: float, unit: str) ->
     if not series:
         return None, "WALKABILITY UNAVAILABLE", "No tide level data."
 
-    if current_level > threshold:
-        next_walkable = next((stamp for stamp, level in series[1:] if level <= threshold), None)
+    if current_level < kayakable_minimum:
+        next_kayakable = next((stamp for stamp, level in series[1:] if level >= kayakable_minimum), None)
+        if next_kayakable is None:
+            detail = (
+                f"Now {current_level:.1f} {unit} < {kayakable_minimum:.1f} {unit}. "
+                "Low tide; stays below the kayakable minimum for 24h."
+            )
+            return False, "LOW TIDE", detail
+        delta = int((next_kayakable - now).total_seconds())
+        detail = (
+            f"Now {current_level:.1f} {unit} < {kayakable_minimum:.1f} {unit}. "
+            f"Low tide; kayakable again in about {_format_duration(delta)}."
+        )
+        return False, "LOW TIDE", detail
+
+    if current_level > walkable_threshold:
+        next_walkable = next((stamp for stamp, level in series[1:] if level <= walkable_threshold), None)
         if next_walkable is None:
-            detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit}. Kayakable now; remains above the walkable threshold for 24h."
+            detail = (
+                f"Now {current_level:.1f} {unit} > {walkable_threshold:.1f} {unit}. "
+                "Kayakable now; remains above the walkable threshold for 24h."
+            )
             return False, "KAYAKABLE NOW", detail
         delta = int((next_walkable - now).total_seconds())
-        detail = f"Now {current_level:.1f} {unit} > {threshold:.1f} {unit}. Kayakable now; walkable in about {_format_duration(delta)}."
+        detail = (
+            f"Now {current_level:.1f} {unit} > {walkable_threshold:.1f} {unit}. "
+            f"Kayakable now; walkable in about {_format_duration(delta)}."
+        )
         return False, "KAYAKABLE NOW", detail
 
-    next_not_walkable = next((stamp for stamp, level in series[1:] if level > threshold), None)
+    next_not_walkable = next((stamp for stamp, level in series[1:] if level > walkable_threshold), None)
     if next_not_walkable is None:
-        detail = f"Now {current_level:.1f} {unit} <= {threshold:.1f} {unit}. Likely walkable for 24h+."
+        detail = (
+            f"Now {current_level:.1f} {unit} between {kayakable_minimum:.1f} and {walkable_threshold:.1f} {unit}. "
+            "Likely walkable and kayakable for 24h+."
+        )
         return True, "WALKABLE NOW", detail
     delta = int((next_not_walkable - now).total_seconds())
-    detail = f"Now {current_level:.1f} {unit} <= {threshold:.1f} {unit}. About {_format_duration(delta)} remaining."
+    detail = (
+        f"Now {current_level:.1f} {unit} between {kayakable_minimum:.1f} and {walkable_threshold:.1f} {unit}. "
+        f"About {_format_duration(delta)} remaining."
+    )
     return True, "WALKABLE NOW", detail
 
 
@@ -684,6 +717,7 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     y = modal.top + 16
     unit = _normalize_height_unit(getattr(config, "tide_height_unit", "ft"))
     threshold = float(getattr(config, "walkable_max_height", 8.3))
+    kayakable_minimum = float(getattr(config, "kayakable_min_height", 4.0))
 
     title = _make_label("DejaVu Sans", 30 if not is_low_res else 24, "WEEKLY TIDE DETAILS", config.accent_color)
     title_rect = title.get_rect(centerx=content_center_x, y=y)
@@ -731,7 +765,13 @@ def _draw_weekly_overlay(surface, config, now: datetime, forecast, palette, is_l
     surface.blit(daylight_moon_line, daylight_moon_rect)
     y = daylight_moon_rect.bottom + 10
 
-    walkable, walk_header, walk_detail = _walkability_status(forecast, now, threshold, unit)
+    walkable, walk_header, walk_detail = _walkability_status(
+        forecast,
+        now,
+        threshold,
+        kayakable_minimum,
+        unit,
+    )
     walk_header, walk_detail = _walkability_banner_text(walk_header, walk_detail)
     if walkable is True:
         walk_bg = (32, 96, 58)

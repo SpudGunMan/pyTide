@@ -162,6 +162,11 @@ def test_config_accepts_walkable_max_height():
     assert cfg.walkable_max_height == 6.4
 
 
+def test_config_accepts_kayakable_min_height():
+    cfg = TideClockConfig.from_args(["--kayakable-min-height", "4.0"])
+    assert cfg.kayakable_min_height == 4.0
+
+
 def test_xtide_station_output_parses_lat_lon():
     sample = '''
 La Conner, Swinomish Channel, Washington
@@ -484,7 +489,13 @@ def test_walkability_status_reports_walkable_now_and_remaining():
             TideReading(datetime(2026, 10, 29, 22, 0), "Low", 0.8, "ft"),
         ],
     )
-    walkable, title, detail = _walkability_status(model, now, threshold=8.3, unit="ft")
+    walkable, title, detail = _walkability_status(
+        model,
+        now,
+        walkable_threshold=8.3,
+        kayakable_minimum=4.0,
+        unit="ft",
+    )
     assert walkable is True
     assert title == "WALKABLE NOW"
     assert "remaining" in detail.lower()
@@ -500,10 +511,38 @@ def test_walkability_status_reports_kayakable_when_tide_is_above_walk_threshold(
             TideReading(datetime(2026, 10, 29, 22, 0), "Low", 0.8, "ft"),
         ],
     )
-    walkable, title, detail = _walkability_status(model, now, threshold=8.3, unit="ft")
+    walkable, title, detail = _walkability_status(
+        model,
+        now,
+        walkable_threshold=8.3,
+        kayakable_minimum=4.0,
+        unit="ft",
+    )
     assert walkable is False
     assert title == "KAYAKABLE NOW"
     assert "kayakable" in detail.lower()
+
+
+def test_walkability_status_reports_low_tide_when_below_kayakable_minimum():
+    now = datetime(2026, 10, 29, 9, 0)
+    model = TideModel(
+        station="Test Station",
+        readings=[
+            TideReading(datetime(2026, 10, 29, 8, 0), "Low", 1.0, "ft"),
+            TideReading(datetime(2026, 10, 29, 16, 0), "High", 10.0, "ft"),
+            TideReading(datetime(2026, 10, 29, 22, 0), "Low", 0.8, "ft"),
+        ],
+    )
+    walkable, title, detail = _walkability_status(
+        model,
+        now,
+        walkable_threshold=8.3,
+        kayakable_minimum=4.0,
+        unit="ft",
+    )
+    assert walkable is False
+    assert title == "LOW TIDE"
+    assert "kayakable again" in detail.lower()
 
 
 def test_tide_angle_does_not_snap_to_low_before_low_time_when_previous_extrema_missing():

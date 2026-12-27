@@ -5,6 +5,7 @@
   "harmonics_url": "https://api.github.com/repos/openwatersio/slackwater-database/releases/latest",
   "tide_height_unit": "ft",
   "walkable_max_height": 8.3,
+  "kayakable_min_height": 4.0,
   "cache_dir": ".pytide-cache",
   "latitude": null,
   "longitude": null,

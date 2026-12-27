@@ -51,6 +51,7 @@ class TideClockConfig:
     harmonics_url: str = "https://api.github.com/repos/openwatersio/slackwater-database/releases/latest"
     tide_height_unit: str = "ft"
     walkable_max_height: float = 8.3
+    kayakable_min_height: float = 4.0
     cache_dir: str = ".pytide-cache"
     latitude: float | None = None
     longitude: float | None = None
@@ -121,6 +122,8 @@ class TideClockConfig:
                 defaults[key] = int(defaults[key])
         if "walkable_max_height" in defaults and defaults["walkable_max_height"] is not None:
             defaults["walkable_max_height"] = float(defaults["walkable_max_height"])
+        if "kayakable_min_height" in defaults and defaults["kayakable_min_height"] is not None:
+            defaults["kayakable_min_height"] = float(defaults["kayakable_min_height"])
 
         defaults["theme"] = str(defaults.get("theme", "light")).strip().lower()
         defaults["tide_height_unit"] = str(defaults.get("tide_height_unit", "ft")).strip().lower()
@@ -145,6 +148,7 @@ class TideClockConfig:
         parser.add_argument("--cache-dir", default=defaults["cache_dir"])
         parser.add_argument("--tide-height-unit", choices=["m", "meter", "meters", "ft", "feet", "foot", "f"], default=defaults["tide_height_unit"])
         parser.add_argument("--walkable-max-height", type=float, default=defaults["walkable_max_height"])
+        parser.add_argument("--kayakable-min-height", type=float, default=defaults["kayakable_min_height"])
         parser.add_argument("--latitude", type=lambda value: parse_coordinate(value, "latitude"), default=defaults.get("latitude"))
         parser.add_argument("--longitude", type=lambda value: parse_coordinate(value, "longitude"), default=defaults.get("longitude"))
         parser.add_argument("--weather-refresh-seconds", type=int, default=defaults["weather_refresh_seconds"])
@@ -199,6 +203,7 @@ class TideClockConfig:
             harmonics_url=args.harmonics_url,
             tide_height_unit=tide_height_unit,
             walkable_max_height=args.walkable_max_height,
+            kayakable_min_height=args.kayakable_min_height,
             cache_dir=args.cache_dir,
             latitude=args.latitude,
             longitude=args.longitude,

@@ -64,6 +64,7 @@ CLI flags override any values loaded from `settings.example.json` and `settings.
 - `--cache-dir` (default: `.pytide-cache`): Local cache directory.
 - `--tide-height-unit` (default: `ft`): Display/output unit for tide heights (`ft` or `m`). The alias `f` is accepted for feet.
 - `--walkable-max-height` (default: `8.3`): Tide height threshold (in the configured tide unit) used by the weekly overlay walkability guidance.
+- `--kayakable-min-height` (default: `4.0`): Minimum tide height (in the configured tide unit) used by the weekly overlay to mark low tide and estimate when conditions become kayakable again.
 
 ### Coordinates and weather
 
@@ -111,7 +112,7 @@ CLI flags override any values loaded from `settings.example.json` and `settings.
 - If neither `--fullscreen` nor `--windowed` is provided, the app defaults to windowed mode.
 - Alpha values are clamped to `0-255`.
 - Tap/click anywhere on the display to toggle a tide details overlay (auto-dismisses after ~30 seconds).
-- The overlay includes full date/time, combined daylight and moon timing details, walkability status, the highest and lowest tides for the month ahead, and a 7-day high/low summary (table + trend graph on larger displays).
+- The overlay includes full date/time, combined daylight and moon timing details, walkability/kayakability status (including low-tide-to-kayakable timing), the highest and lowest tides for the month ahead, and a 7-day high/low summary (table + trend graph on larger displays).
 
 ## Automatic harmonics updates
 
